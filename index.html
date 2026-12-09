@@ -211,9 +211,9 @@ footer{padding:10px max(3vw,16px) 30px;color:var(--muted);font-size:14px;max-wid
   Kommungränser: SCB, Digitala gränser (CC0). Allt räknas ut i din webbläsare; inmatade värden sparas bara lokalt i den här webbläsaren.
 </footer>
 
-<script src="lib/d3.min.js"></script>
-<script src="lib/topojson-client.min.js"></script>
-<script src="kommuner.js"></script>
+<script src="lib/d3.min.js?v=7.9"></script>
+<script src="lib/topojson-client.min.js?v=3.1"></script>
+<script src="kommuner.js?v=3"></script>
 <script>
 {
 // ---------- Grunddata ----------
@@ -232,10 +232,28 @@ const VGR_FORBUND = {
 };
 const GCOL = ["#4e79a7","#f28e2b","#59a14f","#e15759","#76b7b2","#edc948","#b07aa1","#ff9da7","#9c755f","#bab0ac"];
 const topo = window.KOMMUN_TOPO;
+// Punkt inuti kommunen för symboler och namn. Används från datafilen, annars räknas den fram.
+function innerPoint(f){
+  const p = f.properties;
+  if (Number.isFinite(p.px) && Number.isFinite(p.py)) return [p.px, p.py];
+  const g = f.geometry, polys = g.type === "MultiPolygon" ? g.coordinates : [g.coordinates];
+  const big = polys.reduce((a,c) => d3.geoArea({type:"Polygon",coordinates:c}) > d3.geoArea({type:"Polygon",coordinates:a}) ? c : a);
+  const c = d3.geoCentroid({type:"Polygon", coordinates:big});
+  if (d3.geoContains(f, c)) return c;
+  // tyngdpunkten ligger utanför (t.ex. halvmåneform): sök längs en horisontell linje genom den
+  const [[x0],[x1]] = d3.geoBounds({type:"Polygon", coordinates:big});
+  let best = null, run = 0, bestRun = 0, start = null;
+  for (let i = 0; i <= 60; i++){
+    const x = x0 + (x1 - x0) * i / 60, inside = d3.geoContains(f, [x, c[1]]);
+    if (inside){ if (start === null) start = x; run++; if (run > bestRun){ bestRun = run; best = [(start + x) / 2, c[1]]; } }
+    else { start = null; run = 0; }
+  }
+  return best || c;
+}
 const obj = topo.objects.kommuner;
 const GEOM = new Map(obj.geometries.map(g => [g.properties.kod, g]));
 const ALL = topojson.feature(topo, obj).features
-  .map(f => ({id:f.properties.kod, name:f.properties.namn, lan:f.properties.lan, la:f.properties.la, laNamn:f.properties.laNamn, pt:[f.properties.px, f.properties.py], feature:f}))
+  .map(f => ({id:f.properties.kod, name:f.properties.namn, lan:f.properties.lan, la:f.properties.la, laNamn:f.properties.laNamn, pt:innerPoint(f), feature:f}))
   .sort((a,b) => a.id.localeCompare(b.id));
 const BYID = new Map(ALL.map(u => [u.id, u]));
 
